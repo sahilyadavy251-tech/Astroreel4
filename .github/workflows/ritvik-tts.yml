@@ -1,0 +1,71 @@
+name: ritvik-tts
+
+on:
+  workflow_dispatch:
+    inputs:
+      text:
+        description: "Text to speak (Devanagari allowed)"
+        required: true
+        type: string
+      voice:
+        description: "Maya voice"
+        required: false
+        default: "Ritvik"
+        type: string
+      lang:
+        description: "Language code"
+        required: false
+        default: "hi"
+        type: string
+      seed:
+        description: "Seed (0 = random)"
+        required: false
+        default: "0"
+        type: string
+
+jobs:
+  speak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install gradio client
+        run: pip install -q gradio_client
+      - name: Generate speech
+        env:
+          TEXT: ${{ inputs.text }}
+          VOICE: ${{ inputs.voice }}
+          LANG: ${{ inputs.lang }}
+          SEED: ${{ inputs.seed }}
+        run: |
+          python - <<'PY'
+          import os, pathlib, urllib.request
+          from gradio_client import Client
+
+          client = Client("maya-research/maya2-native-studio")
+          seed = float(os.environ.get("SEED") or 0)
+          out = client.predict(
+              text=os.environ["TEXT"],
+              lang=os.environ.get("LANG") or "hi",
+              voice=os.environ.get("VOICE") or "Ritvik",
+              normalize=True,
+              seed=seed,
+              randomize=(seed <= 0),
+              api_name="/speak",
+          )
+          print("result:", out)
+          url = out["audio_url"] if isinstance(out, dict) else str(out)
+          if url.startswith("/"):
+              url = "https://maya-research-maya2-native-studio.hf.space" + url
+          data = urllib.request.urlopen(url, timeout=180).read()
+          pathlib.Path("out").mkdir(exist_ok=True)
+          pathlib.Path("out/ritvik.wav").write_bytes(data)
+          print("saved", len(data), "bytes", out.get("duration") if isinstance(out, dict) else "")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ritvik-audio
+          path: out/ritvik.wav
+          if-no-files-found: error
